@@ -1,30 +1,45 @@
 //! The conformance set of SpelaionDB's plugin protocol, run against this plugin's own program
 //! (ADR-042): it starts, speaks the protocol's version, opens sessions, returns results in the
-//! order the contract says, fails without hanging, obeys a cancel while a statement runs and
-//! ends when its input closes. What the engine's types look like is the engine's own tests.
+//! order the contract says, fails without hanging, cancels a running statement and ends when its
+//! input closes.
+//!
+//! It needs the test server (`ci/services.sh`, `SPELAION_TEST_COUCHBASE=127.0.0.1:18093`).
+//! Without the variable it is skipped, which does not count as tested.
 
-use spelaion_driver_api::ConnectParams;
+use spelaion_driver_api::{ConnectParams, Secret};
 use spelaion_plugin_host::conformance::{Target, assert_conforms};
 
-const PROGRAM: &str = env!("CARGO_BIN_EXE_spelaiondb-plugin-example");
+const PROGRAM: &str = env!("CARGO_BIN_EXE_spelaiondb-plugin-couchbase");
+
+/// A statement that runs for minutes unless it is cancelled: ten billion pairs to count, read
+/// from no bucket.
+pub const SLOW: &str =
+    "SELECT COUNT(*) AS n FROM ARRAY_RANGE(0, 100000) AS a, ARRAY_RANGE(0, 100000) AS b";
 
 #[tokio::test]
-async fn the_plugin_conforms() {
-    let target = Target {
-        program: PROGRAM.into(),
-        engine: "example".into(),
-        // A plugin of a server reads where it is from the environment, as SpelaionDB's own
-        // tests do, and skips this test (saying so) when it is not set.
-        params: ConnectParams {
-            database: "main".into(),
-            ..Default::default()
-        },
-        one_row: "select 1".into(),
-        refused: "select * from a_table_that_is_not_there".into(),
-        // A statement that runs until it is cancelled; `None` for an engine that cannot cancel.
-        slow: Some("wait".into()),
+async fn the_plugin_conforms_on_couchbase() {
+    let Ok(addr) = std::env::var("SPELAION_TEST_COUCHBASE") else {
+        eprintln!("SPELAION_TEST_COUCHBASE not set: test skipped");
+        return;
     };
-    assert_conforms(&target).await;
+    let (host, port) = addr.rsplit_once(':').expect("host:port");
+    let params = ConnectParams {
+        host: host.into(),
+        port: port.parse().expect("a port"),
+        user: "Administrator".into(),
+        password: Some(Secret::new("spelaion")),
+        database: "spelaion".into(),
+        ..Default::default()
+    };
+    assert_conforms(&Target {
+        program: PROGRAM.into(),
+        engine: "couchbase".into(),
+        params,
+        one_row: "SELECT 1 AS one".into(),
+        refused: "SELECT * FROM a_bucket_that_is_not_there".into(),
+        slow: Some(SLOW.into()),
+    })
+    .await;
 }
 
 /// `plugin.toml` is what SpelaionDB's pin says of this plugin: it must be what the program

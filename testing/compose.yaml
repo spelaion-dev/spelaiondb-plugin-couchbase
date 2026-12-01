@@ -1,0 +1,35 @@
+# The tests' servers: Couchbase Server Community Edition 8.0.2 (the official image, by digest),
+# its Query Service on 18093, and the same behind TLS on 18443 (a certificate for
+# couchbase.spelaion.test signed by keys/ca.crt, from testing/gen-keys.sh). The health check
+# (couchbase-init.sh) sets the cluster up, as the image does not: one node with the data, query
+# and index services, the user Administrator with the password `spelaion`, and the bucket
+# `spelaion`. Bounded, as in SpelaionDB's testing/docker: 1 GB, with the services' smallest
+# quotas (256 MB of data, 256 MB of indexes).
+name: spelaion-plugin-couchbase
+
+services:
+  couchbase:
+    image: couchbase@sha256:f5c848e7b2f21b9904b7dc20348c2027b58a5f32542701f6c4145c0e4e9e4a93
+    mem_limit: 1024m
+    ports:
+      - "127.0.0.1:18093:8093"
+    volumes:
+      - ./couchbase-init.sh:/spelaion-init.sh:ro
+    healthcheck:
+      test: ["CMD", "bash", "/spelaion-init.sh"]
+      interval: 5s
+      timeout: 60s
+      retries: 60
+      start_period: 10s
+
+  tls:
+    image: haproxy:3.2-alpine
+    mem_limit: 128m
+    depends_on:
+      couchbase:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18443:2443"
+    volumes:
+      - ./tls/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./keys/server.pem:/usr/local/etc/haproxy/server.pem:ro
