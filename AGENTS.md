@@ -50,6 +50,9 @@ Each was found against the server; `tests/couchbase.rs` checks the ones a change
   sees a write a moment later whatever the consistency, and `COUNT(*)` alone answers from
   statistics that lag. That is the server's; the tests create a primary index on their
   collections.
+- **`INFER` samples documents without the index**: it sees a new document a moment after it is
+  written, and answers code 7014 for a collection it finds nothing in (described here with no
+  columns).
 - **A new scope or collection is seen a moment after it is created**, and **a collection dropped
   and created again under the same name is read as the old one for a while**. The tests create
   new names in a scope of their own per run, wait until the service sees them, and drop the

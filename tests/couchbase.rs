@@ -491,19 +491,33 @@ async fn the_explorer_lists_buckets_scopes_and_collections() {
         .map(|o| o.name)
         .collect();
     assert!(defaults.contains(&"_default".to_string()), "{defaults:?}");
-    let table = conn.describe_table(&ours, "orders").await.unwrap();
-    let columns: Vec<(&str, &str, bool)> = table
-        .columns
-        .iter()
-        .map(|c| (c.name.as_str(), c.native_type.as_str(), c.nullable))
-        .collect();
-    for column in [
+    let wanted = [
         ("n", "number | string", false),
         ("who", "string", false),
         ("note", "null", true),
         ("extra", "array", true),
-    ] {
-        assert!(columns.contains(&column), "{column:?}: {columns:?}");
+    ];
+    // `INFER` samples the documents without the index, so it sees new ones a moment later.
+    let mut columns: Vec<(String, String, bool)> = Vec::new();
+    for _ in 0..120 {
+        columns = conn
+            .describe_table(&ours, "orders")
+            .await
+            .unwrap()
+            .columns
+            .into_iter()
+            .map(|c| (c.name, c.native_type, c.nullable))
+            .collect();
+        if wanted.len() <= columns.len() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    for (name, native, nullable) in wanted {
+        assert!(
+            columns.contains(&(name.to_string(), native.to_string(), nullable)),
+            "{name}: {columns:?}"
+        );
     }
     assert!(conn.describe_table(&ours, "nope").await.is_err());
     // An empty collection has nothing to infer: it is described with no columns.
